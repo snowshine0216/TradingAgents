@@ -14,12 +14,18 @@ canonical pattern:
 
 Centralising the pattern here keeps the agent factories small and ensures
 all three agents log the same warnings when fallback fires.
+
+``structured_ref`` is a single-element list (mutable holder) so that
+``invoke_structured_or_freetext`` can permanently disable the structured
+path when the provider signals that tool_choice is unsupported (HTTP 400).
+This prevents repeated failed API calls across multiple invocations of the
+same agent node.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, List, Optional, TypeVar
 
 from pydantic import BaseModel
 
@@ -45,8 +51,20 @@ def bind_structured(llm: Any, schema: type[T], agent_name: str) -> Optional[Any]
         return None
 
 
+def _is_tool_choice_error(exc: Exception) -> bool:
+    """Return True when the exception indicates tool_choice is permanently unsupported.
+
+    DeepSeek reasoner and some other inference providers reject requests that
+    include a tool_choice parameter with HTTP 400.  Detecting this error lets
+    ``invoke_structured_or_freetext`` permanently disable the structured path
+    so subsequent calls go straight to free-text without wasting an API round-trip.
+    """
+    msg = str(exc).lower()
+    return "tool_choice" in msg and "not support" in msg
+
+
 def invoke_structured_or_freetext(
-    structured_llm: Optional[Any],
+    structured_ref: List[Optional[Any]],
     plain_llm: Any,
     prompt: Any,
     render: Callable[[T], str],
@@ -54,20 +72,37 @@ def invoke_structured_or_freetext(
 ) -> str:
     """Run the structured call and render to markdown; fall back to free-text on any failure.
 
+    ``structured_ref`` is a single-element mutable list ``[Optional[Any]]``
+    produced by wrapping the return value of ``bind_structured`` in a list::
+
+        _structured = [bind_structured(llm, Schema, "Agent")]
+
+    Using a list lets this function permanently disable the structured path
+    (by setting ``structured_ref[0] = None``) when the provider signals that
+    tool_choice is unsupported.  Subsequent invocations of the same agent node
+    then skip the structured call entirely instead of making a doomed API call.
+
     ``prompt`` is whatever the underlying LLM accepts (a string for chat
     invocations, a list of message dicts for chat models that take that
     shape). The same value is forwarded to the free-text path so the
     fallback sees the same input the structured call did.
     """
-    if structured_llm is not None:
+    if structured_ref[0] is not None:
         try:
-            result = structured_llm.invoke(prompt)
+            result = structured_ref[0].invoke(prompt)
             return render(result)
         except Exception as exc:
             logger.warning(
                 "%s: structured-output invocation failed (%s); retrying once as free text",
                 agent_name, exc,
             )
+            if _is_tool_choice_error(exc):
+                logger.info(
+                    "%s: tool_choice is permanently unsupported by this model; "
+                    "disabling structured output for all future calls",
+                    agent_name,
+                )
+                structured_ref[0] = None
 
     response = plain_llm.invoke(prompt)
     return response.content
