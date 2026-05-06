@@ -11,7 +11,7 @@ from tradingagents.agents.utils.structured import (
 
 
 def create_research_manager(llm):
-    structured_llm = bind_structured(llm, ResearchPlan, "Research Manager")
+    _structured = [bind_structured(llm, ResearchPlan, "Research Manager")]
 
     def research_manager_node(state) -> dict:
         instrument_context = build_instrument_context(state["company_of_interest"])
@@ -40,7 +40,7 @@ Commit to a clear stance whenever the debate's strongest arguments warrant one; 
 {history}"""
 
         investment_plan = invoke_structured_or_freetext(
-            structured_llm,
+            _structured,
             llm,
             prompt,
             render_research_plan,

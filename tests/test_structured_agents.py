@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from tradingagents.agents.utils.structured import _is_tool_choice_error, invoke_structured_or_freetext
 from tradingagents.agents.managers.research_manager import create_research_manager
 from tradingagents.agents.schemas import (
     PortfolioRating,
@@ -230,3 +231,55 @@ class TestResearchManagerAgent:
         rm = create_research_manager(llm)
         result = rm(_make_rm_state())
         assert result["investment_plan"] == plain_response
+
+
+# ---------------------------------------------------------------------------
+# invoke_structured_or_freetext: permanent disable on tool_choice error
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+class TestInvokeStructuredOrFreetext:
+    def test_tool_choice_error_disables_structured_permanently(self):
+        """After a tool_choice-unsupported HTTP 400, subsequent calls skip the
+        structured path without making another API call."""
+        tool_choice_exc = Exception(
+            "Error code: 400 - {'error': {'message': 'deepseek-reasoner does not support this tool_choice'}}"
+        )
+        plain_response = MagicMock(content="free text response")
+        structured = MagicMock()
+        structured.invoke.side_effect = tool_choice_exc
+        plain_llm = MagicMock()
+        plain_llm.invoke.return_value = plain_response
+
+        ref = [structured]
+        # First call: structured fails, falls back to free text, and disables.
+        result = invoke_structured_or_freetext(ref, plain_llm, "prompt", lambda x: "rendered", "Test")
+        assert result == "free text response"
+        assert ref[0] is None, "structured_ref should be set to None after tool_choice error"
+
+        # Second call: structured.invoke should NOT be called again.
+        invoke_structured_or_freetext(ref, plain_llm, "prompt2", lambda x: "rendered", "Test")
+        assert structured.invoke.call_count == 1, "structured.invoke called more than once"
+        assert plain_llm.invoke.call_count == 2
+
+    def test_non_tool_choice_error_does_not_disable_structured(self):
+        """A transient/unrelated error still retries next call (structured stays enabled)."""
+        transient_exc = Exception("connection timeout")
+        plain_response = MagicMock(content="free text")
+        structured = MagicMock()
+        structured.invoke.side_effect = transient_exc
+        plain_llm = MagicMock()
+        plain_llm.invoke.return_value = plain_response
+
+        ref = [structured]
+        invoke_structured_or_freetext(ref, plain_llm, "prompt", lambda x: "rendered", "Test")
+        assert ref[0] is structured, "structured_ref should remain set for non-tool_choice errors"
+
+    def test_is_tool_choice_error_detects_deepseek_message(self):
+        exc = Exception("deepseek-reasoner does not support this tool_choice")
+        assert _is_tool_choice_error(exc)
+
+    def test_is_tool_choice_error_does_not_match_unrelated(self):
+        exc = Exception("connection timeout")
+        assert not _is_tool_choice_error(exc)

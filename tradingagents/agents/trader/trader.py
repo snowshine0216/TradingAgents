@@ -15,7 +15,7 @@ from tradingagents.agents.utils.structured import (
 
 
 def create_trader(llm):
-    structured_llm = bind_structured(llm, TraderProposal, "Trader")
+    _structured = [bind_structured(llm, TraderProposal, "Trader")]
 
     def trader_node(state, name):
         company_name = state["company_of_interest"]
@@ -45,7 +45,7 @@ def create_trader(llm):
         ]
 
         trader_plan = invoke_structured_or_freetext(
-            structured_llm,
+            _structured,
             llm,
             messages,
             render_trader_proposal,

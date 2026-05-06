@@ -22,7 +22,7 @@ from tradingagents.agents.utils.structured import (
 
 
 def create_portfolio_manager(llm):
-    structured_llm = bind_structured(llm, PortfolioDecision, "Portfolio Manager")
+    _structured = [bind_structured(llm, PortfolioDecision, "Portfolio Manager")]
 
     def portfolio_manager_node(state) -> dict:
         instrument_context = build_instrument_context(state["company_of_interest"])
@@ -64,7 +64,7 @@ def create_portfolio_manager(llm):
 Be decisive and ground every conclusion in specific evidence from the analysts.{get_language_instruction()}"""
 
         final_trade_decision = invoke_structured_or_freetext(
-            structured_llm,
+            _structured,
             llm,
             prompt,
             render_pm_decision,
