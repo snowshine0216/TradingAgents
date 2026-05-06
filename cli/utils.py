@@ -8,7 +8,7 @@ from tradingagents.llm_clients.model_catalog import get_model_options
 
 console = Console()
 
-TICKER_INPUT_EXAMPLES = "Examples: SPY, CNC.TO, 7203.T, 0700.HK"
+TICKER_INPUT_EXAMPLES = "Examples: SPY, GC=F, GLD, CNC.TO, 7203.T, 0700.HK"
 
 ANALYST_ORDER = [
     ("Market Analyst", AnalystType.MARKET),
@@ -41,6 +41,12 @@ def get_ticker() -> str:
 def normalize_ticker_symbol(ticker: str) -> str:
     """Normalize ticker input while preserving exchange suffixes."""
     return ticker.strip().upper()
+
+
+def ticker_supports_fundamentals(ticker: str) -> bool:
+    """Return whether the ticker is likely to have company fundamentals."""
+    normalized = normalize_ticker_symbol(ticker)
+    return "=" not in normalized and not normalized.startswith("^")
 
 
 def get_analysis_date() -> str:
@@ -76,12 +82,19 @@ def get_analysis_date() -> str:
     return date.strip()
 
 
-def select_analysts() -> List[AnalystType]:
+def select_analysts(include_fundamentals: bool = True) -> List[AnalystType]:
     """Select analysts using an interactive checkbox."""
+    analyst_order = ANALYST_ORDER
+    if not include_fundamentals:
+        analyst_order = [
+            analyst for analyst in ANALYST_ORDER
+            if analyst[1] != AnalystType.FUNDAMENTALS
+        ]
+
     choices = questionary.checkbox(
         "Select Your [Analysts Team]:",
         choices=[
-            questionary.Choice(display, value=value) for display, value in ANALYST_ORDER
+            questionary.Choice(display, value=value) for display, value in analyst_order
         ],
         instruction="\n- Press Space to select/unselect analysts\n- Press 'a' to select/unselect all\n- Press Enter when done",
         validate=lambda x: len(x) > 0 or "You must select at least one analyst.",
