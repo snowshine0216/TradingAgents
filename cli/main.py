@@ -503,7 +503,7 @@ def get_user_selections():
     console.print(
         create_question_box(
             "Step 1: Ticker Symbol",
-            "Enter the exact ticker symbol to analyze, including exchange suffix when needed (examples: SPY, CNC.TO, 7203.T, 0700.HK)",
+            "Enter the exact ticker symbol to analyze, including exchange suffix when needed (examples: SPY, GC=F, GLD, CNC.TO, 7203.T, 0700.HK)",
             "SPY",
         )
     )
@@ -535,7 +535,12 @@ def get_user_selections():
             "Step 4: Analysts Team", "Select your LLM analyst agents for the analysis"
         )
     )
-    selected_analysts = select_analysts()
+    include_fundamentals = ticker_supports_fundamentals(selected_ticker)
+    if not include_fundamentals:
+        console.print(
+            "[yellow]Detected a non-company instrument. Fundamentals Analyst is hidden because company financial statement tools do not fit symbols like GC=F or XAUUSD=X.[/yellow]"
+        )
+    selected_analysts = select_analysts(include_fundamentals=include_fundamentals)
     console.print(
         f"[green]Selected analysts:[/green] {', '.join(analyst.value for analyst in selected_analysts)}"
     )
